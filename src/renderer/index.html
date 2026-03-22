@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>桌面伙伴</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: transparent !important;
+      overflow: hidden;
+    }
+
+    /* 无边框窗口：整块区域可拖动（可点击控件单独 no-drag） */
+    #app {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      position: relative;
+      -webkit-app-region: drag;
+    }
+
+    /* 顶部控制条：条本身可拖，按钮可点 */
+    #drag-zone {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 40px;
+      z-index: 100;
+      display: flex;
+      justify-content: flex-end;
+      align-items: center;
+      padding: 0 8px;
+      gap: 6px;
+      -webkit-app-region: drag;
+    }
+
+    .control-btn {
+      width: 22px;
+      height: 22px;
+      border-radius: 50%;
+      border: none;
+      cursor: pointer;
+      -webkit-app-region: no-drag;
+      font-size: 11px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      opacity: 0;
+      transition: opacity 0.2s;
+      backdrop-filter: blur(4px);
+    }
+
+    #drag-zone:hover .control-btn {
+      opacity: 0.8;
+    }
+
+    .btn-hide {
+      background: rgba(255, 200, 0, 0.8);
+    }
+
+    .btn-settings {
+      background: rgba(100, 180, 255, 0.8);
+    }
+
+    /* Live2D 画布容器：整块可拖动窗口 */
+    #live2d-container {
+      position: relative;
+      width: 100%;
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      -webkit-app-region: drag;
+      cursor: move;
+    }
+
+    #live2d-canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 100%;
+      -webkit-app-region: drag;
+    }
+
+    /* 对话气泡 */
+    #chat-bubble {
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      max-width: 240px;
+      background: rgba(255, 255, 255, 0.95);
+      border-radius: 16px;
+      padding: 10px 14px;
+      font-size: 13px;
+      line-height: 1.5;
+      color: #333;
+      box-shadow: 0 4px 20px rgba(0,0,0,0.15);
+      backdrop-filter: blur(10px);
+      display: none;
+      z-index: 50;
+      animation: bubbleIn 0.3s ease;
+      word-break: break-all;
+      text-align: center;
+    }
+
+    #chat-bubble::after {
+      content: '';
+      position: absolute;
+      bottom: -8px;
+      left: 50%;
+      transform: translateX(-50%);
+      border: 8px solid transparent;
+      border-top-color: rgba(255, 255, 255, 0.95);
+      border-bottom: none;
+    }
+
+    /* 状态指示 */
+    #status-indicator {
+      position: absolute;
+      top: 8px;
+      right: 8px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #4CAF50;
+      z-index: 101;
+    }
+
+    #status-indicator.thinking {
+      background: #FF9800;
+      animation: pulse 1s infinite;
+    }
+
+    #status-indicator.speaking {
+      background: #2196F3;
+      animation: pulse 0.5s infinite;
+    }
+
+    /* TTS 状态标签 */
+    #tts-badge {
+      position: absolute;
+      top: 6px;
+      right: 22px;
+      font-size: 9px;
+      color: rgba(255,255,255,0.9);
+      background: rgba(0,0,0,0.4);
+      padding: 1px 5px;
+      border-radius: 8px;
+      z-index: 101;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      pointer-events: none;
+    }
+
+    /* 底部交互区：必须 no-drag 才能输入与点击 */
+    #chat-panel {
+      width: 100%;
+      padding: 8px;
+      background: rgba(255, 255, 255, 0.1);
+      backdrop-filter: blur(10px);
+      border-top: 1px solid rgba(255,255,255,0.2);
+      -webkit-app-region: no-drag;
+      cursor: default;
+    }
+
+    #chat-panel input,
+    #chat-panel button {
+      -webkit-app-region: no-drag;
+    }
+
+    #input-row {
+      display: flex;
+      gap: 6px;
+      align-items: center;
+    }
+
+    #chat-input {
+      flex: 1;
+      padding: 8px 12px;
+      border-radius: 20px;
+      border: 1px solid rgba(255,255,255,0.4);
+      background: rgba(255,255,255,0.85);
+      font-size: 12px;
+      outline: none;
+      color: #333;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    #chat-input:focus {
+      border-color: rgba(100, 180, 255, 0.8);
+      box-shadow: 0 0 0 2px rgba(100, 180, 255, 0.2);
+    }
+
+    #send-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+      border: none;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: white;
+      font-size: 14px;
+      transition: transform 0.1s, opacity 0.1s;
+      flex-shrink: 0;
+    }
+
+    #send-btn:hover { transform: scale(1.1); }
+    #send-btn:active { transform: scale(0.95); }
+    #send-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    #mic-btn {
+      width: 32px;
+      height: 32px;
+      border-radius: 50%;
+      background: rgba(255,255,255,0.8);
+      border: 1px solid rgba(200,200,200,0.6);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 14px;
+      transition: transform 0.1s;
+      flex-shrink: 0;
+    }
+
+    #mic-btn:hover { transform: scale(1.1); }
+    #mic-btn.recording {
+      background: rgba(255, 80, 80, 0.9);
+      animation: pulse 0.8s infinite;
+    }
+
+    /* 设置面板 */
+    #settings-panel {
+      position: fixed;
+      top: 0; left: 0; right: 0; bottom: 0;
+      background: rgba(0,0,0,0.7);
+      backdrop-filter: blur(4px);
+      z-index: 1000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      -webkit-app-region: no-drag;
+    }
+
+    #settings-panel.active {
+      display: flex;
+    }
+
+    .settings-box {
+      background: rgba(30, 30, 40, 0.95);
+      border-radius: 16px;
+      padding: 20px;
+      width: 260px;
+      color: #eee;
+      border: 1px solid rgba(255,255,255,0.1);
+      -webkit-app-region: no-drag;
+    }
+
+    .settings-box h3 {
+      font-size: 15px;
+      margin-bottom: 16px;
+      color: #fff;
+      text-align: center;
+    }
+
+    .settings-row {
+      margin-bottom: 12px;
+    }
+
+    .settings-row label {
+      display: block;
+      font-size: 11px;
+      color: #aaa;
+      margin-bottom: 4px;
+    }
+
+    .settings-row select,
+    .settings-row input,
+    .settings-row textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 8px;
+      border: 1px solid rgba(255,255,255,0.15);
+      background: rgba(255,255,255,0.1);
+      color: #eee;
+      font-size: 12px;
+      outline: none;
+      -webkit-user-select: text;
+      user-select: text;
+    }
+
+    .settings-row textarea {
+      resize: vertical;
+      min-height: 60px;
+    }
+
+    .settings-actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 16px;
+    }
+
+    .settings-actions button {
+      flex: 1;
+      padding: 8px;
+      border-radius: 8px;
+      border: none;
+      cursor: pointer;
+      font-size: 12px;
+      transition: opacity 0.2s;
+    }
+
+    .btn-save {
+      background: linear-gradient(135deg, #667eea, #764ba2);
+      color: white;
+    }
+
+    .btn-cancel {
+      background: rgba(255,255,255,0.1);
+      color: #eee;
+    }
+
+    /* 动画 */
+    @keyframes bubbleIn {
+      from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(0.95); }
+      to   { opacity: 1; transform: translateX(-50%) translateY(0) scale(1); }
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+
+    /* Fallback 角色（当 Live2D 不可用时）*/
+    #fallback-avatar {
+      width: 120px;
+      height: 120px;
+      position: absolute;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .avatar-head {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, #ffecd2, #fcb69f);
+      position: relative;
+      box-shadow: 0 4px 15px rgba(252, 182, 159, 0.5);
+      animation: float 3s ease-in-out infinite;
+    }
+
+    .avatar-eyes {
+      position: absolute;
+      top: 30px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      gap: 16px;
+    }
+
+    .avatar-eye {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #5a3e2b;
+      position: relative;
+    }
+
+    .avatar-eye.blink {
+      animation: blink 0.15s linear;
+    }
+
+    .avatar-mouth {
+      position: absolute;
+      bottom: 20px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 20px;
+      height: 8px;
+      border-radius: 0 0 10px 10px;
+      background: #e8836a;
+      transition: height 0.1s ease;
+    }
+
+    .avatar-mouth.talking {
+      animation: talking 0.2s ease infinite alternate;
+    }
+
+    .avatar-cheeks {
+      position: absolute;
+      top: 40px;
+      display: flex;
+      gap: 36px;
+    }
+
+    .avatar-cheek {
+      width: 14px;
+      height: 8px;
+      border-radius: 50%;
+      background: rgba(255, 150, 130, 0.4);
+    }
+
+    @keyframes float {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-6px); }
+    }
+
+    @keyframes blink {
+      0%, 100% { transform: scaleY(1); }
+      50% { transform: scaleY(0.1); }
+    }
+
+    @keyframes talking {
+      from { height: 4px; }
+      to   { height: 12px; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <!-- 顶部拖拽 & 控制 -->
+  <div id="drag-zone">
+    <div id="tts-badge">TTS</div>
+    <div id="status-indicator"></div>
+    <button class="control-btn btn-settings" title="设置" onclick="openSettings()">⚙</button>
+    <button class="control-btn btn-hide" title="隐藏" onclick="hideWindow()">−</button>
+  </div>
+
+  <!-- Live2D / 角色区域 -->
+  <div id="live2d-container">
+    <!-- 对话气泡 -->
+    <div id="chat-bubble"></div>
+
+    <!-- Live2D Canvas -->
+    <canvas id="live2d-canvas"></canvas>
+
+    <!-- Fallback 卡通角色 -->
+    <div id="fallback-avatar" style="display:none;">
+      <div class="avatar-head">
+        <div class="avatar-cheeks">
+          <div class="avatar-cheek"></div>
+          <div class="avatar-cheek"></div>
+        </div>
+        <div class="avatar-eyes">
+          <div class="avatar-eye" id="eye-left"></div>
+          <div class="avatar-eye" id="eye-right"></div>
+        </div>
+        <div class="avatar-mouth" id="avatar-mouth"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 聊天输入区 -->
+  <div id="chat-panel">
+    <div id="input-row">
+      <button id="mic-btn" title="语音输入" onclick="toggleMic()">🎤</button>
+      <input
+        id="chat-input"
+        type="text"
+        placeholder="说点什么..."
+        maxlength="200"
+        onkeydown="handleInputKey(event)"
+      />
+      <button id="send-btn" onclick="sendMessage()">➤</button>
+    </div>
+  </div>
+</div>
+
+<!-- 设置面板 -->
+<div id="settings-panel">
+  <div class="settings-box">
+    <h3>⚙️ 设置</h3>
+    
+    <div class="settings-row">
+      <label>AI 服务商</label>
+      <select id="cfg-provider" onchange="onProviderChange()">
+        <option value="volces">火山方舟 (推荐)</option>
+        <option value="claude">Claude (Anthropic)</option>
+        <option value="wenxin">文心一言 (百度)</option>
+        <option value="xunfei">讯飞星火</option>
+        <option value="zhipu">智谱 GLM</option>
+        <option value="openai">OpenAI Compatible</option>
+      </select>
+    </div>
+
+    <div class="settings-row">
+      <label>API Key</label>
+      <input id="cfg-apikey" type="password" placeholder="sk-..." />
+    </div>
+
+    <div class="settings-row" id="row-endpoint">
+      <label>API Endpoint（可选）</label>
+      <input id="cfg-endpoint" type="text" placeholder="https://..." />
+    </div>
+
+    <div class="settings-row" id="row-model">
+      <label>模型</label>
+      <input id="cfg-model" type="text" placeholder="claude-3-5-sonnet-20241022" />
+    </div>
+
+    <div class="settings-row">
+      <label>TTS 引擎</label>
+      <select id="cfg-tts">
+        <option value="xiaomi">小米 Mimo (推荐)</option>
+        <option value="browser">浏览器内置 TTS</option>
+        <option value="kittentts">KittenTTS（本地，端口7788）</option>
+      </select>
+    </div>
+
+    <div class="settings-row">
+      <label>角色人设</label>
+      <textarea id="cfg-prompt" rows="3"></textarea>
+    </div>
+
+    <div class="settings-actions">
+      <button class="btn-cancel" onclick="closeSettings()">取消</button>
+      <button class="btn-save" onclick="saveSettings()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Live2D Cubism Core (必须先加载) -->
+<script src="assets/live2d/live2dcubismcore.min.js"></script>
+<!-- Live2D Bundle (包含 pixi.js, pixi-live2d-display, live2d-motionsync) -->
+<script src="assets/live2d/live2d-bundle.js"></script>
+<script>
+// ===== 全局状态 =====
+let config = {}
+let isThinking = false
+let isSpeaking = false
+let chatHistory = []
+let live2dRenderer = null
+let live2dLipSyncReady = false
+let audioContext = null
+let analyser = null
+let recognition = null
+let isRecording = false
+let bubbleTimer = null
+
+// ===== 初始化 =====
+async function init() {
+  console.log('=== INIT START ===')
+  
+  try {
+    config = await window.electronAPI.getConfig()
+    console.log('Config loaded:', JSON.stringify(config, null, 2))
+    
+    // 确保 ttsProvider 有默认值
+    if (!config.ttsProvider) {
+      console.warn('ttsProvider missing, forcing to xiaomi')
+      config.ttsProvider = 'xiaomi'
+    }
+    
+    // 确保小米 TTS 配置存在
+    if (!config.xiaomiUrl) {
+      config.xiaomiUrl = 'https://api.xiaomimimo.com/v1/chat/completions'
+    }
+    if (!config.xiaomiKey) {
+      config.xiaomiKey = 'sk-e1tgd6dkdxwzv8alkwbg2bqnyn50kuq11abfld88h3qqby2w'
+    }
+    
+    console.log('Final config for TTS:', { 
+      ttsProvider: config.ttsProvider, 
+      xiaomiUrl: config.xiaomiUrl,
+      hasXiaomiKey: !!config.xiaomiKey
+    })
+    
+    // 更新 TTS 状态标签
+    updateTTSBadge()
+  } catch (e) {
+    console.error('Failed to load config:', e)
+    // 使用硬编码默认配置
+    config = {
+      aiProvider: 'volces',
+      apiKey: 'ba79ee28-348a-42a5-aada-50e25337e07d',
+      apiEndpoint: 'https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions',
+      model: 'ark-code-latest',
+      ttsProvider: 'xiaomi',
+      xiaomiUrl: 'https://api.xiaomimimo.com/v1/chat/completions',
+      xiaomiKey: 'sk-e1tgd6dkdxwzv8alkwbg2bqnyn50kuq11abfld88h3qqby2w',
+      systemPrompt: '你是一个可爱的桌面AI助手，说话简洁有趣，回复不超过50字。'
+    }
+    console.log('Using fallback config:', config)
+  }
+  
+  // 监听设置打开事件
+  window.electronAPI.onOpenSettings(() => openSettings())
+  
+  // 尝试加载 Live2D
+  await tryLoadLive2D()
+  
+  // 初始化语音识别
+  initSpeechRecognition()
+  
+  // 启动眨眼循环
+  startBlinkLoop()
+  
+  // 欢迎语 - 使用小米TTS播放
+  setTimeout(() => {
+    console.log('Playing welcome with TTS provider:', config.ttsProvider)
+    speak('你好！我是你的桌面助手，有什么我能帮你的？', true)
+  }, 800)
+  
+  console.log('=== INIT COMPLETE ===')
+}
+
+// ===== Live2D 加载 =====
+async function tryLoadLive2D() {
+  const canvas = document.getElementById('live2d-canvas')
+  const container = document.getElementById('live2d-container')
+
+  // 等一帧布局完成后再量容器，避免 client 为 0
+  await new Promise((r) => requestAnimationFrame(() => r()))
+  const rect = container.getBoundingClientRect()
+  const displayWidth = Math.max(
+    200,
+    Math.floor(rect.width) || container.clientWidth || 300,
+  )
+  const displayHeight = Math.max(
+    200,
+    Math.floor(rect.height) || container.clientHeight || 300,
+  )
+
+  // Pixi 逻辑分辨率 = 可见区域；autoDensity 会按 DPR 放大 backing store，CSS 也会设为同逻辑宽高
+  canvas.width = displayWidth
+  canvas.height = displayHeight
+  canvas.style.width = displayWidth + 'px'
+  canvas.style.height = displayHeight + 'px'
+
+  console.log(
+    'Canvas setup (fit container):',
+    canvas.width,
+    'x',
+    canvas.height,
+  )
+  
+  try {
+    // 等待 Live2DApp 类加载
+    let waitCount = 0
+    while (!window.Live2DApp && waitCount < 100) {
+      await new Promise(resolve => setTimeout(resolve, 100))
+      waitCount++
+    }
+    
+    if (!window.Live2DApp) {
+      throw new Error('Live2DApp not available after waiting')
+    }
+    
+    console.log('Live2DApp available, creating instance...')
+    
+    // 使用完整版 Live2D 渲染器加载 kei_vowels_pro 模型
+    const modelUrl = 'assets/live2d/models/kei_vowels_pro/kei_vowels_pro.model3.json'
+    const motionsyncUrl = 'assets/live2d/models/kei_vowels_pro/kei_vowels_pro.motionsync3.json'
+    
+    live2dRenderer = new window.Live2DApp(canvas)
+    await live2dRenderer.loadModel(modelUrl, motionsyncUrl)
+    live2dLipSyncReady = true
+
+    // 设置全局控制函数
+    window._setMouthOpenness = (v) => {
+      if (live2dRenderer) live2dRenderer.setMouthOpenness(v)
+    }
+    window._triggerBlink = () => {
+      if (live2dRenderer) live2dRenderer.triggerBlink()
+    }
+
+    console.log('kei_vowels_pro Live2D model loaded successfully')
+  } catch (e) {
+    console.error('Failed to load Live2D model:', e)
+    live2dLipSyncReady = false
+    live2dRenderer = null
+    // 加载失败，使用动画 canvas
+    setupAnimatedCanvas(canvas)
+  }
+}
+
+// 简单动画 Canvas（Live2D 无法加载时的增强版 fallback）
+function setupAnimatedCanvas(canvas) {
+  const ctx = canvas.getContext('2d')
+  const w = canvas.width
+  const h = canvas.height
+  
+  let mouthOpenness = 0
+  let eyeBlinkProgress = 1 // 1=open, 0=closed
+  let headBobY = 0
+  let time = 0
+  let eyeGlowR = 0
+
+  function drawCharacter() {
+    ctx.clearRect(0, 0, w, h)
+    
+    const cx = w / 2
+    const cy = h / 2 + headBobY
+    const r = Math.min(w, h) * 0.28
+    
+    // 身体（简单椭圆）
+    ctx.beginPath()
+    ctx.ellipse(cx, cy + r * 1.4, r * 0.55, r * 0.7, 0, 0, Math.PI * 2)
+    const bodyGrad = ctx.createRadialGradient(cx - r*0.1, cy + r*1.2, r*0.1, cx, cy + r*1.4, r*0.7)
+    bodyGrad.addColorStop(0, '#a78bfa')
+    bodyGrad.addColorStop(1, '#7c3aed')
+    ctx.fillStyle = bodyGrad
+    ctx.fill()
+    
+    // 头部
+    ctx.beginPath()
+    ctx.arc(cx, cy, r, 0, Math.PI * 2)
+    const headGrad = ctx.createRadialGradient(cx - r*0.2, cy - r*0.2, r*0.1, cx, cy, r)
+    headGrad.addColorStop(0, '#fde8d8')
+    headGrad.addColorStop(1, '#f9c5a7')
+    ctx.fillStyle = headGrad
+    ctx.fill()
+    
+    // 腮红
+    ctx.globalAlpha = 0.35
+    ctx.fillStyle = '#ff8fa3'
+    ctx.beginPath(); ctx.ellipse(cx - r*0.5, cy + r*0.1, r*0.2, r*0.12, 0, 0, Math.PI*2); ctx.fill()
+    ctx.beginPath(); ctx.ellipse(cx + r*0.5, cy + r*0.1, r*0.2, r*0.12, 0, 0, Math.PI*2); ctx.fill()
+    ctx.globalAlpha = 1
+    
+    // 眼睛
+    const eyeY = cy - r * 0.1
+    const eyeOffX = r * 0.3
+    const eyeH = r * 0.18 * eyeBlinkProgress
+    
+    // 眼白
+    ctx.fillStyle = 'white'
+    ctx.beginPath(); ctx.ellipse(cx - eyeOffX, eyeY, r*0.14, eyeH, 0, 0, Math.PI*2); ctx.fill()
+    ctx.beginPath(); ctx.ellipse(cx + eyeOffX, eyeY, r*0.14, eyeH, 0, 0, Math.PI*2); ctx.fill()
+    
+    // 瞳孔
+    if (eyeBlinkProgress > 0.3) {
+      ctx.fillStyle = '#4a235a'
+      ctx.beginPath(); ctx.ellipse(cx - eyeOffX, eyeY, r*0.08, eyeH*0.8, 0, 0, Math.PI*2); ctx.fill()
+      ctx.beginPath(); ctx.ellipse(cx + eyeOffX, eyeY, r*0.08, eyeH*0.8, 0, 0, Math.PI*2); ctx.fill()
+      
+      // 高光
+      ctx.fillStyle = 'rgba(255,255,255,0.8)'
+      ctx.beginPath(); ctx.arc(cx - eyeOffX + r*0.04, eyeY - eyeH*0.3, r*0.03, 0, Math.PI*2); ctx.fill()
+      ctx.beginPath(); ctx.arc(cx + eyeOffX + r*0.04, eyeY - eyeH*0.3, r*0.03, 0, Math.PI*2); ctx.fill()
+    }
+    
+    // 嘴巴
+    const mouthY = cy + r * 0.35
+    const mouthW = r * 0.35
+    const mouthH = r * 0.12 + mouthOpenness * r * 0.25
+    
+    ctx.beginPath()
+    ctx.ellipse(cx, mouthY + mouthH * 0.3, mouthW, mouthH, 0, 0, Math.PI * 2)
+    ctx.fillStyle = '#e8836a'
+    ctx.fill()
+    
+    // 牙齿（说话时）
+    if (mouthOpenness > 0.3) {
+      ctx.fillStyle = 'white'
+      ctx.beginPath()
+      ctx.ellipse(cx, mouthY + mouthH * 0.1, mouthW * 0.7, mouthH * 0.4, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    
+    // 头发（简单刘海）
+    ctx.fillStyle = '#6d28d9'
+    ctx.beginPath()
+    ctx.arc(cx, cy - r * 0.85, r * 0.9, Math.PI, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.ellipse(cx - r * 0.8, cy - r * 0.4, r * 0.25, r * 0.4, -0.5, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.ellipse(cx + r * 0.8, cy - r * 0.4, r * 0.25, r * 0.4, 0.5, 0, Math.PI * 2)
+    ctx.fill()
+    
+    // 耳朵
+    ctx.fillStyle = '#f9c5a7'
+    ctx.beginPath(); ctx.ellipse(cx - r, cy, r*0.15, r*0.2, 0, 0, Math.PI*2); ctx.fill()
+    ctx.beginPath(); ctx.ellipse(cx + r, cy, r*0.15, r*0.2, 0, 0, Math.PI*2); ctx.fill()
+  }
+  
+  function animate() {
+    time += 0.016
+    headBobY = Math.sin(time * 1.2) * 3
+    
+    // 嘴型由外部控制（mouthOpenness）
+    window._setMouthOpenness = (v) => { mouthOpenness = v }
+    
+    // 眨眼
+    window._triggerBlink = () => {
+      eyeBlinkProgress = 0
+      const blink = setInterval(() => {
+        eyeBlinkProgress += 0.15
+        if (eyeBlinkProgress >= 1) {
+          eyeBlinkProgress = 1
+          clearInterval(blink)
+        }
+      }, 16)
+    }
+    
+    drawCharacter()
+    requestAnimationFrame(animate)
+  }
+  
+  animate()
+}
+
+// 更新 TTS 状态标签
+function updateTTSBadge() {
+  const badge = document.getElementById('tts-badge')
+  if (!badge) return
+  
+  const provider = config.ttsProvider || 'browser'
+  const labels = {
+    xiaomi: '小米',
+    kittentts: 'Kitten',
+    browser: '浏览器'
+  }
+  badge.textContent = labels[provider] || provider
+  
+  // 根据提供商设置颜色
+  const colors = {
+    xiaomi: 'rgba(255,107,107,0.8)',  // 红色 - 小米
+    kittentts: 'rgba(78,205,196,0.8)', // 青色
+    browser: 'rgba(150,150,150,0.6)'   // 灰色
+  }
+  badge.style.background = colors[provider] || colors.browser
+}
+
+// ===== TTS 嘴型驱动 =====
+async function speak(text, playAudio = true) {
+  showBubble(text)
+  
+  if (!playAudio) return
+
+  setStatus('speaking')
+  // 嘴型：小米/Kitten 走 MotionSync.play；浏览器 TTS 在 utterance.onstart 里 startAudioDrivenMouth
+
+  // 获取当前 TTS 配置（确保是最新的）
+  const ttsProvider = config.ttsProvider || 'xiaomi'
+  console.log('=== SPEAK START ===')
+  console.log('TTS Provider from config:', ttsProvider)
+  console.log('Full config:', { ttsProvider: config.ttsProvider, xiaomiUrl: config.xiaomiUrl, hasKey: !!config.xiaomiKey })
+  
+  // 更新 TTS 标签为正在使用
+  const badge = document.getElementById('tts-badge')
+  const originalText = badge ? badge.textContent : ''
+  if (badge) badge.textContent = '🔊' + originalText
+  
+  try {
+    if (ttsProvider === 'xiaomi') {
+      console.log('>>> Using Xiaomi TTS')
+      await speakWithXiaomiTTS(text)
+    } else if (ttsProvider === 'kittentts') {
+      console.log('>>> Using KittenTTS')
+      await speakWithKittenTTS(text)
+    } else {
+      console.log('>>> Using Browser TTS (provider:', ttsProvider + ')')
+      await speakWithBrowserTTS(text)
+    }
+  } catch (e) {
+    console.error('TTS error:', e)
+    console.log('Falling back to browser TTS')
+    // 降级到浏览器 TTS
+    await speakWithBrowserTTS(text)
+  }
+  
+  // 恢复 TTS 标签
+  if (badge) badge.textContent = originalText
+
+  stopMouthAnimation()
+  stopAudioDrivenMouth()
+  setStatus('idle')
+  console.log('=== SPEAK END ===')
+}
+
+// 浏览器内置 TTS（Web Speech API）+ 实时音量分析
+async function speakWithBrowserTTS(text) {
+  return new Promise((resolve) => {
+    const utterance = new SpeechSynthesisUtterance(text)
+    utterance.lang = 'zh-CN'
+    utterance.rate = 1.0
+    utterance.pitch = 1.2
+    
+    // 选择中文女声
+    const voices = speechSynthesis.getVoices()
+    const cnVoice = voices.find(v => v.lang.includes('zh') && v.name.includes('Female'))
+                 || voices.find(v => v.lang.includes('zh'))
+    if (cnVoice) utterance.voice = cnVoice
+    
+    utterance.onstart = () => startAudioDrivenMouth()
+    utterance.onend = () => {
+      stopAudioDrivenMouth()
+      resolve()
+    }
+    utterance.onerror = () => {
+      stopAudioDrivenMouth()
+      resolve()
+    }
+    
+    speechSynthesis.speak(utterance)
+  })
+}
+
+// KittenTTS（本地）
+async function speakWithKittenTTS(text) {
+  const kUrl = config.kittenttsUrl || 'http://localhost:7788'
+  
+  const response = await fetch(`${kUrl}/tts`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text, speaker: 0, speed: 1.0 })
+  })
+  
+  if (!response.ok) throw new Error('KittenTTS request failed')
+
+  const audioBlob = await response.blob()
+
+  if (
+    live2dLipSyncReady &&
+    live2dRenderer &&
+    typeof live2dRenderer.playTtsWithLipSync === 'function'
+  ) {
+    try {
+      const ab = await audioBlob.arrayBuffer()
+      await live2dRenderer.playTtsWithLipSync(ab)
+      return
+    } catch (e) {
+      console.warn('Motion Sync play failed, falling back to HTMLAudio', e)
+    }
+  }
+
+  const audioUrl = URL.createObjectURL(audioBlob)
+
+  return new Promise((resolve) => {
+    const audio = new Audio(audioUrl)
+    audio.onplay = () => startAudioAnalysisMouth(audio)
+    audio.onended = () => {
+      stopAudioDrivenMouth()
+      URL.revokeObjectURL(audioUrl)
+      resolve()
+    }
+    audio.play().catch(() => resolve())
+  })
+}
+
+// 小米 Mimo TTS
+async function speakWithXiaomiTTS(text) {
+  console.log('>>> speakWithXiaomiTTS called with text:', text.slice(0, 30) + '...')
+  
+  // 硬编码小米 TTS 配置（确保可用）
+  const xiaomiUrl = 'https://api.xiaomimimo.com/v1/chat/completions'
+  const xiaomiKey = 'sk-e1tgd6dkdxwzv8alkwbg2bqnyn50kuq11abfld88h3qqby2w'
+  
+  console.log('Xiaomi TTS config:', { url: xiaomiUrl, hasKey: !!xiaomiKey })
+  
+  const response = await fetch(xiaomiUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${xiaomiKey}`
+    },
+    body: JSON.stringify({
+      model: 'mimo-v2-tts',
+      messages: [
+        { role: 'user', content: text },
+        { role: 'assistant', content: text }
+      ],
+      stream: false
+    })
+  })
+  
+  console.log('Xiaomi TTS response status:', response.status)
+  
+  if (!response.ok) {
+    const err = await response.text()
+    throw new Error(`Xiaomi TTS error: ${err}`)
+  }
+  
+  const data = await response.json()
+  console.log('Xiaomi TTS response data keys:', Object.keys(data))
+  
+  // 小米返回的是音频数据在 choices[0].message.audio.data
+  let audioBlob
+  
+  if (data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.audio && data.choices[0].message.audio.data) {
+    // 正确的格式：choices[0].message.audio.data
+    const audioBase64 = data.choices[0].message.audio.data
+    console.log('Audio base64 length:', audioBase64.length)
+    
+    const audioData = atob(audioBase64)
+    const uint8Array = new Uint8Array(audioData.length)
+    for (let i = 0; i < audioData.length; i++) {
+      uint8Array[i] = audioData.charCodeAt(i)
+    }
+    audioBlob = new Blob([uint8Array], { type: 'audio/wav' })
+    console.log('Audio blob created, size:', audioBlob.size)
+  } else {
+    console.error('Unexpected response structure:', JSON.stringify(data).slice(0, 500))
+    throw new Error('No audio data in response')
+  }
+
+  if (
+    live2dLipSyncReady &&
+    live2dRenderer &&
+    typeof live2dRenderer.playTtsWithLipSync === 'function'
+  ) {
+    try {
+      const ab = await audioBlob.arrayBuffer()
+      console.log('Playing TTS with MotionSync lip sync')
+      await live2dRenderer.playTtsWithLipSync(ab)
+      return
+    } catch (e) {
+      console.warn('Motion Sync play failed, falling back to HTMLAudio', e)
+    }
+  }
+
+  const audioUrl = URL.createObjectURL(audioBlob)
+  console.log('Audio URL created:', audioUrl)
+
+  return new Promise((resolve) => {
+    const audio = new Audio(audioUrl)
+    audio.onplay = () => {
+      console.log('Audio started playing')
+      startAudioAnalysisMouth(audio)
+    }
+    audio.onended = () => {
+      console.log('Audio ended')
+      stopAudioDrivenMouth()
+      URL.revokeObjectURL(audioUrl)
+      resolve()
+    }
+    audio.onerror = (e) => {
+      console.error('Audio error:', e)
+      stopAudioDrivenMouth()
+      URL.revokeObjectURL(audioUrl)
+      resolve()
+    }
+    audio.play().catch((e) => {
+      console.error('Audio play error:', e)
+      resolve()
+    })
+  })
+}
+
+// 音频分析驱动嘴型
+let mouthAnimFrame = null
+let audioSource = null
+
+function startAudioAnalysisMouth(audioElement) {
+  try {
+    if (!audioContext) {
+      audioContext = new AudioContext()
+      analyser = audioContext.createAnalyser()
+      analyser.fftSize = 256
+    }
+    
+    if (audioSource) audioSource.disconnect()
+    audioSource = audioContext.createMediaElementSource(audioElement)
+    audioSource.connect(analyser)
+    analyser.connect(audioContext.destination)
+    
+    const dataArray = new Uint8Array(analyser.frequencyBinCount)
+    
+    function updateMouth() {
+      analyser.getByteFrequencyData(dataArray)
+      const avg = dataArray.slice(0, 10).reduce((a, b) => a + b, 0) / 10
+      const openness = Math.min(avg / 80, 1)
+      
+      if (window._setMouthOpenness) window._setMouthOpenness(openness)
+      setFallbackMouth(openness)
+      
+      mouthAnimFrame = requestAnimationFrame(updateMouth)
+    }
+    
+    updateMouth()
+  } catch (e) {
+    console.warn('Audio analysis not available, using simple animation')
+    startMouthAnimation()
+  }
+}
+
+function startAudioDrivenMouth() {
+  // 浏览器 TTS 无法直接访问音频流，使用模拟动画
+  startMouthAnimation()
+}
+
+function stopAudioDrivenMouth() {
+  cancelAnimationFrame(mouthAnimFrame)
+  if (window._setMouthOpenness) window._setMouthOpenness(0)
+  setFallbackMouth(0)
+}
+
+// 模拟嘴型动画（无法获取音频流时）
+let mouthSimTimer = null
+
+function startMouthAnimation() {
+  let phase = 0
+  mouthSimTimer = setInterval(() => {
+    phase += 0.3
+    const openness = (Math.sin(phase) + 1) / 2 * 0.7
+    if (window._setMouthOpenness) window._setMouthOpenness(openness)
+    setFallbackMouth(openness)
+  }, 80)
+}
+
+function stopMouthAnimation() {
+  clearInterval(mouthSimTimer)
+  if (window._setMouthOpenness) window._setMouthOpenness(0)
+  setFallbackMouth(0)
+}
+
+// Fallback 角色嘴型
+function setFallbackMouth(openness) {
+  const mouth = document.getElementById('avatar-mouth')
+  if (mouth) {
+    const height = 4 + openness * 14
+    mouth.style.height = height + 'px'
+  }
+}
+
+// ===== AI 对话 =====
+async function chat(userMessage) {
+  chatHistory.push({ role: 'user', content: userMessage })
+  setStatus('thinking')
+  
+  try {
+    const reply = await callAI(userMessage)
+    chatHistory.push({ role: 'assistant', content: reply })
+    
+    // 只保留最近 10 轮
+    if (chatHistory.length > 20) chatHistory = chatHistory.slice(-20)
+    
+    setStatus('idle')
+    await speak(reply)
+  } catch (e) {
+    console.error('AI chat error:', e)
+    setStatus('idle')
+    await speak('抱歉，我好像遇到了点小麻烦，请检查设置里的 API Key 是否正确~')
+  }
+}
+
+async function callAI(userMessage) {
+  const provider = config.aiProvider || 'claude'
+  const apiKey = config.apiKey
+  const systemPrompt = config.systemPrompt || '你是一个可爱的桌面AI助手，说话简洁有趣，回复不超过50字。'
+  
+  if (!apiKey) {
+    return '请先在设置里填入 API Key，才能和我对话哦！'
+  }
+  
+  const messages = [
+    { role: 'user', content: userMessage }
+  ]
+  
+  // 带上上下文（最近4轮）
+  const contextMessages = chatHistory.slice(-8).map(m => ({ role: m.role, content: m.content }))
+  
+  switch (provider) {
+    case 'volces':
+      return await callVolces(apiKey, systemPrompt, contextMessages)
+    case 'claude':
+      return await callClaude(apiKey, systemPrompt, contextMessages)
+    case 'wenxin':
+      return await callWenxin(apiKey, systemPrompt, contextMessages)
+    case 'zhipu':
+      return await callZhipu(apiKey, systemPrompt, contextMessages)
+    case 'openai':
+      return await callOpenAI(apiKey, config.apiEndpoint, config.model, systemPrompt, contextMessages)
+    default:
+      return await callClaude(apiKey, systemPrompt, contextMessages)
+  }
+}
+
+// 火山方舟 API
+async function callVolces(apiKey, systemPrompt, messages) {
+  const endpoint = config.apiEndpoint || 'https://ark.cn-beijing.volces.com/api/coding/v3/chat/completions'
+  const model = config.model || 'ark-code-latest'
+  
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 200,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...messages.slice(-8)
+      ]
+    })
+  })
+  
+  if (!response.ok) {
+    const err = await response.text()
+    throw new Error(`火山方舟 API error: ${err}`)
+  }
+  
+  const data = await response.json()
+  return data.choices[0].message.content
+}
+
+// Claude API
+async function callClaude(apiKey, systemPrompt, messages) {
+  const endpoint = config.apiEndpoint || 'https://api.anthropic.com/v1/messages'
+  const model = config.model || 'claude-3-5-sonnet-20241022'
+  
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01'
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 200,
+      system: systemPrompt,
+      messages: messages.slice(-8)
+    })
+  })
+  
+  if (!response.ok) {
+    const err = await response.text()
+    throw new Error(`Claude API error: ${err}`)
+  }
+  
+  const data = await response.json()
+  return data.content[0].text
+}
+
+// 文心一言 API
+async function callWenxin(apiKey, systemPrompt, messages) {
+  // 文心使用 access_token，apiKey 格式为 "api_key:secret_key"
+  const [ak, sk] = apiKey.split(':')
+  
+  // 获取 access token
+  const tokenRes = await fetch(
+    `https://aip.baidubce.com/oauth/2.0/token?grant_type=client_credentials&client_id=${ak}&client_secret=${sk}`,
+    { method: 'POST' }
+  )
+  const tokenData = await tokenRes.json()
+  const accessToken = tokenData.access_token
+  
+  const endpoint = config.apiEndpoint || 
+    `https://aip.baidubce.com/rpc/2.0/ai_custom/v1/wenxinworkshop/chat/completions_pro?access_token=${accessToken}`
+  
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      messages: messages.slice(-8),
+      system: systemPrompt
+    })
+  })
+  
+  const data = await response.json()
+  return data.result || '我遇到了一些问题...'
+}
+
+// 智谱 GLM API
+async function callZhipu(apiKey, systemPrompt, messages) {
+  const endpoint = config.apiEndpoint || 'https://open.bigmodel.cn/api/paas/v4/chat/completions'
+  const model = config.model || 'glm-4-flash'
+  
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model,
+      max_tokens: 200,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...messages.slice(-8)
+      ]
+    })
+  })
+  
+  const data = await response.json()
+  return data.choices[0].message.content
+}
+
+// OpenAI Compatible API
+async function callOpenAI(apiKey, endpoint, model, systemPrompt, messages) {
+  const url = endpoint || 'https://api.openai.com/v1/chat/completions'
+  const mdl = model || 'gpt-4o-mini'
+  
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': `Bearer ${apiKey}`
+    },
+    body: JSON.stringify({
+      model: mdl,
+      max_tokens: 200,
+      messages: [
+        { role: 'system', content: systemPrompt },
+        ...messages.slice(-8)
+      ]
+    })
+  })
+  
+  const data = await response.json()
+  return data.choices[0].message.content
+}
+
+// ===== 语音识别 =====
+function initSpeechRecognition() {
+  if (!('webkitSpeechRecognition' in window) && !('SpeechRecognition' in window)) {
+    document.getElementById('mic-btn').style.display = 'none'
+    return
+  }
+  
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition
+  recognition = new SpeechRecognition()
+  recognition.lang = 'zh-CN'
+  recognition.continuous = false
+  recognition.interimResults = false
+  
+  recognition.onresult = (event) => {
+    const text = event.results[0][0].transcript
+    document.getElementById('chat-input').value = text
+    stopRecording()
+    sendMessage()
+  }
+  
+  recognition.onerror = () => stopRecording()
+  recognition.onend = () => stopRecording()
+}
+
+function toggleMic() {
+  if (isRecording) {
+    stopRecording()
+  } else {
+    startRecording()
+  }
+}
+
+function startRecording() {
+  if (!recognition) return
+  isRecording = true
+  document.getElementById('mic-btn').classList.add('recording')
+  recognition.start()
+}
+
+function stopRecording() {
+  isRecording = false
+  document.getElementById('mic-btn').classList.remove('recording')
+  if (recognition) recognition.stop()
+}
+
+// ===== UI 交互 =====
+async function sendMessage() {
+  const input = document.getElementById('chat-input')
+  const text = input.value.trim()
+  if (!text || isThinking || isSpeaking) return
+  
+  input.value = ''
+  await chat(text)
+}
+
+function handleInputKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault()
+    sendMessage()
+  }
+}
+
+function showBubble(text) {
+  const bubble = document.getElementById('chat-bubble')
+  bubble.textContent = text
+  bubble.style.display = 'block'
+  
+  clearTimeout(bubbleTimer)
+  bubbleTimer = setTimeout(() => {
+    bubble.style.display = 'none'
+  }, Math.max(3000, text.length * 150))
+}
+
+function setStatus(status) {
+  const indicator = document.getElementById('status-indicator')
+  const sendBtn = document.getElementById('send-btn')
+  
+  indicator.className = status
+  isThinking = status === 'thinking'
+  isSpeaking = status === 'speaking'
+  sendBtn.disabled = isThinking || isSpeaking
+}
+
+// ===== 拖拽 =====
+let isDragging = false
+let dragStart = { x: 0, y: 0 }
+
+document.getElementById('drag-zone').addEventListener('mousedown', (e) => {
+  isDragging = true
+  dragStart = { x: e.screenX, y: e.screenY }
+})
+
+document.addEventListener('mousemove', (e) => {
+  if (!isDragging) return
+  const deltaX = e.screenX - dragStart.x
+  const deltaY = e.screenY - dragStart.y
+  dragStart = { x: e.screenX, y: e.screenY }
+  window.electronAPI.moveWindow({ deltaX, deltaY })
+})
+
+document.addEventListener('mouseup', () => {
+  isDragging = false
+})
+
+// ===== 窗口控制 =====
+function hideWindow() {
+  window.electronAPI.hideWindow()
+}
+
+// ===== 设置面板 =====
+async function openSettings() {
+  console.log('Opening settings, current config:', config)
+  
+  // 使用当前内存中的配置（而不是重新获取）
+  document.getElementById('cfg-provider').value = config.aiProvider || 'volces'
+  document.getElementById('cfg-apikey').value = config.apiKey || ''
+  document.getElementById('cfg-endpoint').value = config.apiEndpoint || ''
+  document.getElementById('cfg-model').value = config.model || ''
+  document.getElementById('cfg-tts').value = config.ttsProvider || 'xiaomi'
+  document.getElementById('cfg-prompt').value = config.systemPrompt || '你是一个可爱的桌面AI助手，说话简洁有趣，回复不超过50字。'
+  
+  document.getElementById('settings-panel').classList.add('active')
+}
+
+function closeSettings() {
+  document.getElementById('settings-panel').classList.remove('active')
+}
+
+function onProviderChange() {
+  const provider = document.getElementById('cfg-provider').value
+  const modelInput = document.getElementById('cfg-model')
+  
+  const defaults = {
+    volces: 'ark-code-latest',
+    claude: 'claude-3-5-sonnet-20241022',
+    wenxin: 'ERNIE-4.0-8K',
+    zhipu: 'glm-4-flash',
+    xiaomi: 'mimo-v2-tts',
+    openai: 'gpt-4o-mini',
+    xunfei: 'spark-max'
+  }
+  modelInput.value = defaults[provider] || ''
+}
+
+async function saveSettings() {
+  const newConfig = {
+    aiProvider: document.getElementById('cfg-provider').value,
+    apiKey: document.getElementById('cfg-apikey').value,
+    apiEndpoint: document.getElementById('cfg-endpoint').value,
+    model: document.getElementById('cfg-model').value,
+    ttsProvider: document.getElementById('cfg-tts').value,
+    systemPrompt: document.getElementById('cfg-prompt').value
+  }
+  
+  await window.electronAPI.saveConfig(newConfig)
+  Object.assign(config, newConfig)
+  
+  closeSettings()
+  showBubble('设置已保存！')
+}
+
+// ===== 眨眼循环 =====
+function startBlinkLoop() {
+  setInterval(() => {
+    if (Math.random() < 0.3) {
+      if (window._triggerBlink) window._triggerBlink()
+      
+      // Fallback 眨眼
+      const eyes = document.querySelectorAll('.avatar-eye')
+      eyes.forEach(eye => {
+        eye.classList.add('blink')
+        setTimeout(() => eye.classList.remove('blink'), 150)
+      })
+    }
+  }, 2000)
+}
+
+// 点击角色触发随机互动
+document.getElementById('live2d-container').addEventListener('click', (e) => {
+  if (e.target === document.getElementById('chat-bubble')) return
+  
+  const phrases = [
+    '嗯？你点我啦～',
+    '有什么想聊的吗？',
+    '我在这里！',
+    '今天过得怎么样？',
+    '需要帮忙吗？',
+    '我一直陪着你哦！'
+  ]
+  const text = phrases[Math.floor(Math.random() * phrases.length)]
+  speak(text)
+})
+
+// 动态加载脚本工具
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    script.src = src
+    script.onload = resolve
+    script.onerror = reject
+    document.head.appendChild(script)
+  })
+}
+
+// 启动
+init()
+</script>
+</body>
+</html>

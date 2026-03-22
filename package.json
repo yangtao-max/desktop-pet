@@ -1,0 +1,46 @@
+{
+  "name": "desktop-pet",
+  "version": "1.0.0",
+  "description": "桌面悬浮AI对话角色 - 支持Live2D + TTS嘴型驱动",
+  "main": "src/main/index.js",
+  "scripts": {
+    "start": "node ./node_modules/electron/cli.js .",
+    "dev": "node ./node_modules/electron/cli.js . --dev",
+    "build": "npx electron-builder",
+    "build:live2d": "esbuild src/renderer/live2d-app.js --bundle --format=iife --platform=browser --outfile=src/renderer/assets/live2d/live2d-bundle.js"
+  },
+  "dependencies": {
+    "axios": "^1.6.0",
+    "electron-store": "^8.1.0",
+    "live2d-motionsync": "^0.0.4",
+    "pixi-live2d-display": "^0.4.0",
+    "pixi.js": "^6.5.10"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^24.0.0",
+    "esbuild": "^0.27.4"
+  },
+  "build": {
+    "appId": "com.yangtao.desktop-pet",
+    "productName": "桌面伙伴",
+    "mac": {
+      "category": "public.app-category.utilities",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ]
+    }
+  }
+}
